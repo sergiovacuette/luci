@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simulador E5EC – L1</title>
+<meta name="claude:search" content="Simulador de um controlador de temperatura digital tipo Omron E5EC ligado a uma pequena estufa com sonda Pt100 e resistência. O formando configura o controlador pelos botões do painel frontal (tipo de entrada, ON/OFF ou PID, set-point, histerese, alarme) e observa a temperatura num gráfico em tempo real, com registo a cada 15 s. Painel de instrumento escuro com visores luminosos ao lado de um gráfico de tendência.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<style>
+/* VOICE: bancada de laboratório, clara e técnica
+   IDEA: o painel frontal do controlador de 48×96 mm, a funcionar
+   PICTURE: o controlador grande ao lado do registador de tendência
+   COLOUR and TYPE: chapa cinzenta clara, caixa preta, visores vermelho e verde; coral FORESP como acento · IBM Plex Sans + Share Tech Mono nos visores
+   LAYOUT: controlador | gráfico; por baixo comandos do processo, registo e guia */
+:root{color-scheme:light dark;--bg:light-dark(#eef0f2,#15181c);--panel:light-dark(#ffffff,#1f242a);--ink:light-dark(#1c2128,#e6e9ed);--mute:light-dark(#5b6470,#9aa3ad);--line:light-dark(#d5d9de,#323a43);--acc:#e5533d;--pv:#ff3b30;--sv:#3ddc5a;--grid:light-dark(#e3e6ea,#2b323a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+h1{font-size:clamp(26px,3.4vw,38px);line-height:1.05;margin:0 0 6px;text-wrap:balance}
+h2{font-size:19px;margin:0 0 10px}
+button{font:inherit;min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:0 14px;cursor:pointer}
+button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.wrap{max-width:1240px;margin:0 auto;padding:clamp(18px,3vw,36px) max(4vw,16px)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}
+.small{font-size:14px;color:var(--mute)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header style="margin-bottom:18px">
+  <h1>Controlador de temperatura E5EC – simulador do laboratório L1</h1>
+  <p class="small" style="margin:0;max-width:70ch">Estufa com resistência de 2 kW e sonda Pt100 de 3 fios. O controlador vem com as definições de fábrica: configura-o pelos botões, como farias no equipamento real. Simulação didática; os nomes dos parâmetros seguem o manual Omron E5CC/E5EC (H174).</p>
+</header>
+
+<style>
+.main{display:grid;grid-template-columns:300px minmax(0,1fr);gap:18px;align-items:stretch}
+@media(max-width:760px){.main{grid-template-columns:minmax(0,1fr)}}
+.dev{background:#2a2d31;border-radius:12px;padding:14px;box-shadow:0 10px 24px rgba(0,0,0,.25),inset 0 1px 0 rgba(255,255,255,.08);max-width:300px;margin:0 auto;width:100%}
+.face{background:#0b0c0d;border-radius:6px;padding:14px 14px 10px;border:1px solid #000}
+.brand{display:flex;justify-content:space-between;color:#8d949c;font-size:12px;margin-bottom:6px}
+.seg{font-family:"Share Tech Mono",monospace;text-align:right;letter-spacing:2px;line-height:1;white-space:nowrap;overflow:hidden}
+.d1{font-size:58px;color:var(--pv);text-shadow:0 0 10px rgba(255,59,48,.45);min-height:62px}
+.d2{font-size:40px;color:var(--sv);text-shadow:0 0 8px rgba(61,220,90,.4);min-height:44px;margin-top:6px}
+.blink{animation:bl 1s steps(2) infinite}@keyframes bl{50%{opacity:.25}}
+.leds{display:grid;grid-template-columns:repeat(4,1fr);gap:4px 6px;margin:12px 0 4px;font-size:11px;color:#8d949c}
+.leds span{display:flex;align-items:center;gap:5px}
+.leds i{width:9px;height:9px;border-radius:50%;background:#33363a;flex:none}
+.leds i.lit{background:#ffb020;box-shadow:0 0 6px #ffb020}
+.lvl{font-size:12px;color:#8d949c;text-align:center;margin-top:4px;min-height:18px}
+.keys{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px}
+.keys button{background:#3b3f44;border:1px solid #1d1f22;color:#e9ecef;font-weight:700;padding:0;min-height:52px;font-size:15px;touch-action:none;user-select:none;-webkit-user-select:none}
+.keys button:active{background:#55595f}
+.keys small{display:block;font-size:10px;font-weight:400;color:#aab0b6}
+.desc{margin-top:12px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:14px;min-height:64px}
+</style>
+<section class="main">
+  <div>
+    <div class="dev" aria-label="Painel frontal do controlador">
+      <div class="face">
+        <div class="brand"><span>E5EC</span><span id="unit">°C</span></div>
+        <div class="seg d1" id="d1">----</div>
+        <div class="seg d2" id="d2">----</div>
+        <div class="leds">
+          <span><i id="lOut"></i>OUT1</span><span><i id="lAlm"></i>SUB1</span><span><i id="lStop"></i>STOP</span><span><i id="lAt"></i>TUNE</span>
+        </div>
+        <div class="lvl" id="lvl"></div>
+      </div>
+      <div class="keys">
+        <button id="kLevel" aria-label="Tecla Level">◎<small>Level</small></button>
+        <button id="kMode" aria-label="Tecla Mode">M<small>Mode</small></button>
+        <button id="kDown" aria-label="Diminuir">▼<small>Down</small></button>
+        <button id="kUp" aria-label="Aumentar">▲<small>Up</small></button>
+      </div>
+    </div>
+    <div class="desc" id="desc"></div>
+  </div>
+
+  <div class="card" style="display:flex;flex-direction:column;gap:10px">
+    <div style="display:flex;flex-wrap:wrap;gap:8px 16px;align-items:baseline;justify-content:space-between">
+      <h2 style="margin:0">Registador de tendência</h2>
+      <span class="small" id="clock">t = 0 s</span>
+    </div>
+    <div class="fig" style="position:relative;min-height:320px;flex:1"><canvas id="cv" style="position:absolute;inset:0;width:100%;height:100%"></canvas></div>
+    <div class="small" style="display:flex;flex-wrap:wrap;gap:4px 16px">
+      <span><b style="color:var(--pv)">━</b> PV (temperatura lida)</span><span><b style="color:#2f8f46">┅</b> SP</span><span><b style="color:var(--acc)">▬</b> saída OUT1</span><span><b style="color:#ffb020">▬</b> alarme</span><span><b style="color:#7b8794">░</b> banda de histerese</span>
+    </div>
+  </div>
+</section>
+
+<style>
+.ctl{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:18px;margin-top:18px}
+@media(max-width:760px){.ctl{grid-template-columns:minmax(0,1fr)}}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+.row b{font-size:14px;min-width:110px}
+.stat{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:6px}
+.stat div{border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.stat strong{display:block;font-size:22px;font-variant-numeric:tabular-nums}
+.log{max-height:300px;overflow:auto;border:1px solid var(--line);border-radius:10px;margin-top:10px}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{padding:6px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th{position:sticky;top:0;background:var(--panel);text-align:right}
+td.on{color:var(--acc);font-weight:600}
+</style>
+<section class="ctl">
+  <div class="card">
+    <h2>Processo e simulação</h2>
+    <div class="row"><b>Velocidade</b><span id="spd"></span></div>
+    <div class="row"><b>Perturbação</b><button id="door">Abrir a porta da estufa (30 s)</button></div>
+    <div class="row"><b>Repor</b><button id="cool">Arrefecer a estufa (20 °C)</button><button id="fact">Definições de fábrica</button></div>
+    <div class="stat">
+      <div><span class="small">Temperatura real</span><strong id="sT">20,0 °C</strong></div>
+      <div><span class="small">Saída (MV)</span><strong id="sMv">0 %</strong></div>
+      <div><span class="small">Comutações OUT1</span><strong id="sSw">0</strong></div>
+    </div>
+    <p class="small" style="margin:10px 0 0">A temperatura real é a do ar da estufa; o controlador lê a sonda, que tem alguns segundos de atraso. A porta aberta triplica as perdas de calor.</p>
+  </div>
+  <div class="card">
+    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between">
+      <h2 style="margin:0">Registo a cada 15 s</h2>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button id="rec">Iniciar registo</button><button id="copy">Copiar tabela</button></div>
+    </div>
+    <div class="log"><table><thead><tr><th>Tempo (s)</th><th>PV</th><th>SP</th><th>OUT1</th><th>Alarme</th></tr></thead><tbody id="tb"><tr><td colspan="5" style="text-align:center;color:var(--mute)">Carrega em «Iniciar registo» quando começares o ensaio.</td></tr></tbody></table></div>
+    <p class="small" id="copyMsg" style="margin:8px 0 0">«Copiar tabela» copia em colunas para colar na folha de cálculo e fazer o gráfico PV × tempo.</p>
+  </div>
+</section>
+
+<style>
+details{margin-top:18px}
+summary{cursor:pointer;font-weight:700;font-size:18px;min-height:44px;display:flex;align-items:center}
+.guide{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;margin-top:8px}
+.guide table td,.guide table th{text-align:left;white-space:normal}
+.guide code{font-family:"Share Tech Mono",monospace;font-size:15px;background:var(--bg);padding:0 4px;border-radius:4px}
+</style>
+<details class="card" open>
+  <summary>Guia rápido do E5EC (extrato do manual)</summary>
+  <div class="guide">
+    <div>
+      <h2>Navegar entre níveis</h2>
+      <table><tbody>
+        <tr><td><b>Nível de operação</b></td><td>Visor de cima: PV · visor de baixo: SP. Muda o SP com ▲ ▼. <code>M</code> mostra <code>al-1</code> e <code>r-s</code>.</td></tr>
+        <tr><td><b>Nível de ajuste</b></td><td>Toque curto em ◎ (menos de 1 s). Contém <code>hys</code>, <code>ins</code>, <code>at</code>, <code>p</code> <code>i</code> <code>d</code>. Novo toque curto volta à operação.</td></tr>
+        <tr><td><b>Nível de configuração inicial</b></td><td>Manter ◎ premido 3 s. <b>O controlo para</b> enquanto estiveres aqui. Contém <code>in-t</code>, <code>d-u</code>, <code>sl-h</code>, <code>sl-l</code>, <code>cntl</code>, <code>orev</code>, <code>alt1</code>. Sair: manter ◎ 1 s.</td></tr>
+        <tr><td><b>Dentro de um nível</b></td><td><code>M</code> passa ao parâmetro seguinte; ▲ ▼ alteram o valor (mantém premido para avançar depressa).</td></tr>
+      </tbody></table>
+    </div>
+    <div>
+      <h2>Códigos de <code>in-t</code> e <code>alt1</code></h2>
+      <table><tbody>
+        <tr><td><code>in-t</code> 0</td><td>Pt100, −200 a 850 °C</td></tr>
+        <tr><td><code>in-t</code> 1</td><td>Pt100, −199,9 a 500,0 °C</td></tr>
+        <tr><td><code>in-t</code> 2</td><td>Pt100, 0,0 a 100,0 °C</td></tr>
+        <tr><td><code>in-t</code> 5 · 6 · 7</td><td>Termopar K · K (décimas) · J</td></tr>
+        <tr><td><code>in-t</code> 25 · 26</td><td>4–20 mA · 0–20 mA</td></tr>
+        <tr><td><code>alt1</code> 0</td><td>Alarme desligado</td></tr>
+        <tr><td><code>alt1</code> 2 · 3</td><td>Limite superior · inferior, em <b>desvio</b> ao SP</td></tr>
+        <tr><td><code>alt1</code> 8 · 9</td><td>Limite superior · inferior, <b>absoluto</b></td></tr>
+      </tbody></table>
+    </div>
+    <div>
+      <h2>Como atua o ON/OFF</h2>
+      <p style="margin:0 0 8px">Em aquecimento (<code>orev</code> = <code>or-r</code>, operação inversa) a saída <b>desliga quando a PV atinge o SP</b> e <b>volta a ligar quando a PV desce ao valor SP − hys</b>. A histerese fica toda abaixo do SP (valor de fábrica 1,0 °C).</p>
+      <p class="small" style="margin:0">Mesmo depois de a saída desligar, a resistência ainda está quente e continua a aquecer a estufa: a PV passa acima do SP.</p>
+    </div>
+  </div>
+</details>
+<p class="small" style="margin-top:14px">FORESP · UC01184 · Sessão 2 · Laboratório L1. Simulador para fins de formação: o comportamento é aproximado ao do equipamento real.</p>
+</div>
+
+<script>
+// Núcleo do simulador E5EC – processo térmico, controlador e menus (partilhado pelo browser e pelo Node)
+(function (root) {
+  const IN_T = {
+    0: { name: "Pt100 −200 a 850 °C", pt: true, dec: 0, lo: -200, hi: 850 },
+    1: { name: "Pt100 −199,9 a 500,0 °C", pt: true, dec: 1, lo: -199.9, hi: 500 },
+    2: { name: "Pt100 0,0 a 100,0 °C", pt: true, dec: 1, lo: 0, hi: 100 },
+    5: { name: "Termopar K −200 a 1300 °C", pt: false, dec: 0, lo: -200, hi: 1300 },
+    6: { name: "Termopar K −20,0 a 500,0 °C", pt: false, dec: 1, lo: -20, hi: 500 },
+    7: { name: "Termopar J −100 a 850 °C", pt: false, dec: 0, lo: -100, hi: 850 },
+    25: { name: "4–20 mA", pt: false, dec: 0, lo: -1999, hi: 9999 },
+    26: { name: "0–20 mA", pt: false, dec: 0, lo: -1999, hi: 9999 },
+  };
+  const IN_T_CODES = [0, 1, 2, 5, 6, 7, 25, 26];
+  const ALT = { 0: "Alarme desligado", 2: "Limite superior (desvio ao SP)", 3: "Limite inferior (desvio ao SP)", 8: "Limite superior absoluto", 9: "Limite inferior absoluto" };
+  const ALT_CODES = [0, 2, 3, 8, 9];
+
+  function factory() {
+    return {
+      inT: 5, du: "c", slh: 1300, sll: -200, cntl: "pid", cp: 20, orev: "or-r", alt1: 2,
+      sp: 0, al1: 0, rs: "run", ins: 0, hys: 1.0, p: 8.0, i: 233, d: 40, at: "off",
+    };
+  }
+
+  function Sim(seed) {
+    this.cfg = factory();
+    this.rnd = mulberry(seed || 12345);
+    this.resetProcess();
+    this.level = "op"; this.idx = 0;
+  }
+  function mulberry(a) { return function () { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+
+  // ---------- processo: pequena estufa com resistência de 2 kW
+  const AMB = 20, GAIN = 70 /* °C acima do ambiente com 100 % */, TAU = 240 /* s */, TAU_H = 15 /* inércia da resistência */, TAU_S = 6 /* bainha da sonda */;
+  Sim.prototype.resetProcess = function () {
+    this.t = 0; this.T = AMB; this.q = 0; this.Ts = AMB; this.door = 0;
+    this.out = false; this.alm = false; this.mv = 0; this.integ = 0; this.pvF = null; this.pidT = 0; this.cycT = 0;
+    this.switches = 0; this.atState = null; this.noise = 0;
+  };
+
+  Sim.prototype.inInit = function () { return this.level === "init"; };
+  Sim.prototype.sensorOk = function () { return IN_T[this.cfg.inT] && IN_T[this.cfg.inT].pt; };
+  // PV em unidades de visualização (°C ou °F), com desvio de entrada
+  Sim.prototype.pvC = function () { return this.Ts + this.noise; };
+  Sim.prototype.pv = function () {
+    let v = this.pvC();
+    if (this.cfg.du === "f") v = v * 1.8 + 32;
+    return v + this.cfg.ins;
+  };
+  Sim.prototype.dec = function () { return IN_T[this.cfg.inT] ? IN_T[this.cfg.inT].dec : 0; };
+  Sim.prototype.round = function (v) { const k = Math.pow(10, this.dec()); return Math.round(v * k) / k; };
+  Sim.prototype.pvDisp = function () { return this.round(this.pv()); };
+
+  Sim.prototype.step = function (dt) {
+    const c = this.cfg;
+    this.t += dt;
+    // perturbação (porta aberta): mais perdas durante algum tempo
+    if (this.door > 0) this.door = Math.max(0, this.door - dt);
+    const loss = this.door > 0 ? 3.0 : 1.0;
+    const u = this.out ? 1 : 0;
+    this.q += ((u * GAIN) - this.q) / TAU_H * dt;
+    this.T += ((this.q - (this.T - AMB) * loss) / TAU) * dt;
+    this.Ts += ((this.T - this.Ts) / TAU_S) * dt;
+    this.noise += (((this.rnd() - 0.5) * 0.12) - this.noise) * Math.min(1, dt / 2);
+
+    const ok = this.sensorOk();
+    const running = c.rs === "run" && !this.inInit() && ok;
+    const pv = this.pvDisp();
+    let next = false;
+    if (running) {
+      if (c.cntl === "onof" || this.atState) {
+        const h = this.atState ? 0.2 : c.hys;
+        const rev = c.orev === "or-r";
+        if (rev) { if (pv >= c.sp) next = false; else if (pv <= c.sp - h) next = true; else next = this.out; }
+        else { if (pv <= c.sp) next = false; else if (pv >= c.sp + h) next = true; else next = this.out; }
+        this.mv = next ? 100 : 0;
+        if (this.atState) this.autotune(pv, next);
+      } else {
+        // PID de posição, banda proporcional em unidades de engenharia, saída por tempo proporcional
+        // cálculo a cada 0,5 s, derivada sobre a PV com filtro
+        this.pidT = (this.pidT || 0) + dt;
+        if (this.pidT >= 0.5) {
+          const h = this.pidT; this.pidT = 0;
+          const sg = c.orev === "or-r" ? 1 : -1;
+          const e = sg * (c.sp - pv);
+          const kc = 100 / Math.max(0.1, c.p);
+          if (this.pvF == null) this.pvF = pv;
+          const pvF0 = this.pvF; const tf = Math.max(2, c.d / 4);
+          this.pvF += (pv - this.pvF) * Math.min(1, h / tf);
+          const dpv = (this.pvF - pvF0) / h;
+          if (c.i > 0) this.integ += (kc / c.i) * e * h;
+          let mv = kc * e + this.integ - sg * kc * c.d * dpv;
+          if (mv > 100) { if (c.i > 0) this.integ -= mv - 100; mv = 100; }
+          if (mv < 0) { if (c.i > 0) this.integ -= mv; mv = 0; }
+          this.mv = mv;
+        }
+        const mv = this.mv;
+        this.cycT = (this.cycT + dt) % c.cp;
+        next = this.cycT < (mv / 100) * c.cp;
+      }
+    } else { this.mv = 0; next = false; }
+    if (next !== this.out) { this.switches++; this.out = next; }
+
+    // alarme 1 (histerese de alarme 0,2)
+    const a = c.alt1, H = 0.2;
+    let alm = this.alm;
+    if (!ok || a === 0 || this.inInit()) alm = false;
+    else {
+      const lim = a === 2 ? c.sp + c.al1 : a === 3 ? c.sp - c.al1 : c.al1;
+      if (a === 2 || a === 8) { if (pv > lim) alm = true; else if (pv <= lim - H) alm = false; }
+      else { if (pv < lim) alm = true; else if (pv >= lim + H) alm = false; }
+    }
+    this.alm = alm;
+  };
+
+  // autotuning por ciclo limite (relé): mede amplitude e período e calcula P, I, D
+  Sim.prototype.startAT = function () { this.atState = { peaks: [], lastOut: this.out, max: -1e9, min: 1e9, tOn: [] }; this.cfg.at = "at-2"; };
+  Sim.prototype.autotune = function (pv, out) {
+    const s = this.atState;
+    s.max = Math.max(s.max, pv); s.min = Math.min(s.min, pv);
+    if (out && !s.lastOut) {
+      s.tOn.push(this.t);
+      if (s.tOn.length >= 2) s.peaks.push({ max: s.max, min: s.min });
+      s.max = -1e9; s.min = 1e9;
+      if (s.tOn.length >= 4) {
+        const n = s.tOn.length, Tu = (s.tOn[n - 1] - s.tOn[n - 3]) / 2;
+        const pk = s.peaks.slice(-2); const amp = pk.reduce((x, p) => x + (p.max - p.min), 0) / pk.length / 2;
+        const Ku = (4 * 50) / (Math.PI * Math.max(0.05, amp));
+        const kc = 0.6 * Ku;
+        this.cfg.p = Math.round((100 / kc) * 10) / 10;
+        this.cfg.i = Math.max(1, Math.round(Tu / 2));
+        this.cfg.d = Math.max(0, Math.round(Tu / 8));
+        this.atState = null; this.cfg.at = "off"; this.integ = 0; this.pvF = null;
+      }
+    }
+    s.lastOut = out;
+  };
+
+  // ---------- menus (nomes dos parâmetros como no E5CC/E5EC)
+  Sim.prototype.params = function (level) {
+    const c = this.cfg, L = [];
+    const isPid = c.cntl === "pid";
+    if (level === "op") {
+      L.push("pvsp");
+      if (c.alt1 !== 0) L.push("al-1");
+      L.push("r-s");
+    } else if (level === "adj") {
+      L.push("l.adj");
+      if (isPid) L.push("at");
+      L.push("ins");
+      if (isPid) L.push("p", "i", "d"); else L.push("hys");
+    } else {
+      L.push("in-t", "d-u", "sl-h", "sl-l", "cntl");
+      if (isPid) L.push("cp");
+      L.push("orev", "alt1");
+    }
+    return L;
+  };
+  Sim.prototype.current = function () { const L = this.params(this.level); if (this.idx >= L.length) this.idx = 0; return L[this.idx]; };
+  Sim.prototype.key = function (k) {
+    // k: 'level' (toque curto), 'level3' (premir 3 s), 'level1' (premir 1 s no nível inicial), 'mode', 'up', 'down'
+    if (k === "level") {
+      if (this.level === "op") { this.level = "adj"; this.idx = 0; }
+      else if (this.level === "adj") { this.level = "op"; this.idx = 0; }
+      return;
+    }
+    if (k === "level3") { if (this.level !== "init") { this.level = "init"; this.idx = 0; } else { this.level = "op"; this.idx = 0; } return; }
+    if (k === "mode") { const L = this.params(this.level); this.idx = (this.idx + 1) % L.length; return; }
+    if (k === "up" || k === "down") this.change(this.current(), k === "up" ? 1 : -1);
+  };
+  Sim.prototype.change = function (p, dir, mult) {
+    const c = this.cfg, m = mult || 1;
+    const stepV = Math.pow(10, -this.dec()) * m;
+    const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+    const r = (v) => Math.round(v * 10) / 10;
+    const cyc = (arr, v) => arr[(arr.indexOf(v) + dir + arr.length) % arr.length];
+    switch (p) {
+      case "pvsp": c.sp = r(clamp(c.sp + dir * stepV, c.sll, c.slh)); break;
+      case "al-1": c.al1 = r(clamp(c.al1 + dir * stepV, -1999, 9999)); break;
+      case "r-s": c.rs = c.rs === "run" ? "stop" : "run"; break;
+      case "at": if (c.at === "off") this.startAT(); else { this.atState = null; c.at = "off"; } break;
+      case "ins": c.ins = r(clamp(c.ins + dir * 0.1 * m, -199.9, 999.9)); break;
+      case "p": c.p = r(clamp(c.p + dir * 0.1 * m, 0.1, 999.9)); break;
+      case "i": c.i = clamp(c.i + dir * m, 0, 9999); break;
+      case "d": c.d = clamp(c.d + dir * m, 0, 9999); break;
+      case "hys": c.hys = r(clamp(c.hys + dir * 0.1 * m, 0.1, 999.9)); break;
+      case "in-t": {
+        c.inT = cyc(IN_T_CODES, c.inT);
+        const it = IN_T[c.inT]; c.slh = Math.min(it.hi, 500); c.sll = it.lo < -199 ? -200 : it.lo;
+        if (c.inT === 0 || c.inT === 5 || c.inT === 7) c.sp = Math.round(c.sp);
+        break;
+      }
+      case "d-u": c.du = c.du === "c" ? "f" : "c"; break;
+      case "sl-h": c.slh = r(clamp(c.slh + dir * stepV, c.sll + 1, IN_T[c.inT].hi)); c.sp = Math.min(c.sp, c.slh); break;
+      case "sl-l": c.sll = r(clamp(c.sll + dir * stepV, IN_T[c.inT].lo, c.slh - 1)); c.sp = Math.max(c.sp, c.sll); break;
+      case "cntl": c.cntl = c.cntl === "pid" ? "onof" : "pid"; this.integ = 0; break;
+      case "cp": c.cp = clamp(c.cp + dir * m, 1, 99); break;
+      case "orev": c.orev = c.orev === "or-r" ? "or-d" : "or-r"; break;
+      case "alt1": c.alt1 = cyc(ALT_CODES, c.alt1); break;
+    }
+  };
+  // texto dos dois visores
+  Sim.prototype.fmt = function (v) { const d = this.dec(); return v.toFixed(d); };
+  Sim.prototype.displays = function () {
+    const c = this.cfg, p = this.current();
+    const pvTxt = this.sensorOk() ? this.fmt(this.pvDisp()) : "s.err";
+    if (this.level === "op" && p === "pvsp") return { top: pvTxt, bot: this.fmt(c.sp), label: "PV / SP" };
+    const val = {
+      "al-1": this.fmt(c.al1), "r-s": c.rs, "l.adj": "", at: c.at, ins: c.ins.toFixed(1), p: c.p.toFixed(1), i: String(c.i), d: String(c.d), hys: c.hys.toFixed(1),
+      "in-t": String(c.inT), "d-u": c.du, "sl-h": this.fmt(c.slh), "sl-l": this.fmt(c.sll), cntl: c.cntl, cp: String(c.cp), orev: c.orev, alt1: String(c.alt1),
+    }[p];
+    return { top: p, bot: val, label: p };
+  };
+
+  root.E5 = { Sim, IN_T, IN_T_CODES, ALT, ALT_CODES, factory };
+})(typeof window !== "undefined" ? window : module.exports);
+
+</script>
+<script>
+{
+const S = new E5.Sim(Date.now() % 100000);
+const $ = (id) => document.getElementById(id);
+const PT = (v, d) => v.toFixed(d).replace(".", ",");
+let speed = 1, paused = false, hist = [], recOn = false, recStart = 0, nextRec = 0, recSw = 0, rows = [];
+
+const DESC = {
+  pvsp: () => "Operação · PV (cima) e set-point SP (baixo). Usa ▲ ▼ para mudar o SP.",
+  "al-1": () => `al-1 · Valor do alarme 1. Com alt1 = ${S.cfg.alt1} (${E5.ALT[S.cfg.alt1]}).`,
+  "r-s": () => "r-s · RUN/STOP: «run» controla, «stop» para o controlo (saída desligada).",
+  "l.adj": () => "l.adj · Entraste no nível de ajuste. Carrega em M para ver os parâmetros.",
+  at: () => "at · Autotuning (AT). «at-2» inicia: o controlador faz oscilar a temperatura e calcula P, I e D. Só existe em PID.",
+  ins: () => "ins · Desvio de entrada (input shift): soma um valor à PV para corrigir o erro da sonda.",
+  p: () => "p · Banda proporcional (°C). Menor P → ação mais forte.",
+  i: () => "i · Tempo integral (s). Elimina o erro permanente. 0 = sem ação integral.",
+  d: () => "d · Tempo derivativo (s). Reage à velocidade de variação da PV.",
+  hys: () => "hys · Histerese do ON/OFF (°C): a saída volta a ligar em SP − hys.",
+  "in-t": () => `in-t · Tipo de entrada: ${S.cfg.inT} = ${E5.IN_T[S.cfg.inT].name}.`,
+  "d-u": () => "d-u · Unidade de temperatura: c = °C, f = °F.",
+  "sl-h": () => "sl-h · Limite superior do SP (impede SP acima deste valor).",
+  "sl-l": () => "sl-l · Limite inferior do SP.",
+  cntl: () => "cntl · Modo de controlo: «onof» = ON/OFF, «pid» = PID.",
+  cp: () => "cp · Período de controlo (s) da saída a relé em PID.",
+  orev: () => "orev · «or-r» = operação inversa (aquecimento) · «or-d» = direta (arrefecimento).",
+  alt1: () => `alt1 · Tipo do alarme 1: ${S.cfg.alt1} = ${E5.ALT[S.cfg.alt1]}.`,
+};
+const LV = { op: "Nível de operação", adj: "Nível de ajuste", init: "Nível de configuração inicial · controlo parado" };
+
+function render() {
+  const ds = S.displays();
+  $("d1").textContent = ds.top; $("d2").textContent = ds.bot;
+  $("d1").classList.toggle("blink", ds.top === "s.err" || (S.atState && S.level === "op"));
+  $("unit").textContent = S.cfg.du === "f" ? "°F" : "°C";
+  $("lOut").classList.toggle("lit", S.out); $("lAlm").classList.toggle("lit", S.alm);
+  $("lStop").classList.toggle("lit", S.cfg.rs === "stop" || S.level === "init"); $("lAt").classList.toggle("lit", !!S.atState);
+  $("lvl").textContent = LV[S.level];
+  const p = S.current();
+  let txt = DESC[p] ? DESC[p]() : p;
+  if (ds.top === "s.err" && S.level === "op") txt = "s.err · Erro de entrada: o tipo de entrada configurado (in-t) não corresponde ao sensor ligado (Pt100).";
+  $("desc").textContent = txt;
+  $("sT").textContent = PT(S.T, 1) + " °C"; $("sMv").textContent = Math.round(S.mv) + " %";
+  $("sSw").textContent = recOn ? S.switches - recSw : S.switches;
+  $("clock").textContent = `t = ${Math.floor(S.t)} s` + (recOn ? ` · registo: ${Math.floor(S.t - recStart)} s` : "");
+}
+
+// ---- teclas
+function bindRepeat(btn, k) {
+  let tm = null, n = 0;
+  const go = () => { n++; S.change(S.current(), k === "up" ? 1 : -1, n > 15 ? 10 : 1); render(); tm = setTimeout(go, n < 3 ? 350 : 90); };
+  btn.addEventListener("pointerdown", (e) => { e.preventDefault(); n = 0; S.key(k); render(); tm = setTimeout(() => { n = 1; go(); }, 450); });
+  ["pointerup", "pointerleave", "pointercancel"].forEach((ev) => btn.addEventListener(ev, () => { clearTimeout(tm); tm = null; }));
+}
+bindRepeat($("kUp"), "up"); bindRepeat($("kDown"), "down");
+$("kMode").addEventListener("click", () => { S.key("mode"); render(); });
+{
+  const b = $("kLevel"); let t0 = 0, iv = null, fired = false;
+  b.addEventListener("pointerdown", (e) => {
+    e.preventDefault(); t0 = performance.now(); fired = false;
+    iv = setInterval(() => {
+      const h = performance.now() - t0;
+      if (!fired && S.level !== "init" && h >= 1000) $("lvl").textContent = "A manter premido… (3 s para a configuração inicial)";
+      if (!fired && ((S.level !== "init" && h >= 3000) || (S.level === "init" && h >= 1000))) { fired = true; S.key("level3"); render(); }
+    }, 50);
+  });
+  const up = () => {
+    if (!iv) return; clearInterval(iv); iv = null;
+    if (!fired && performance.now() - t0 < 1000 && S.level !== "init") S.key("level");
+    render();
+  };
+  ["pointerup", "pointerleave", "pointercancel"].forEach((ev) => b.addEventListener(ev, up));
+  b.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); S.key(e.repeat ? "level3" : "level"); render(); } });
+}
+
+// ---- comandos
+$("spd").innerHTML = [["⏸", 0], ["×1", 1], ["×5", 5], ["×10", 10], ["×30", 30]].map(([l, v]) => `<button data-v="${v}" class="${v === 1 ? "on" : ""}" style="margin:0 6px 6px 0">${l}</button>`).join("");
+$("spd").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; speed = +b.dataset.v; paused = speed === 0; $("spd").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); });
+$("door").addEventListener("click", () => { S.door = 30; });
+$("cool").addEventListener("click", () => { S.resetProcess(); hist = []; stopRec(); render(); });
+$("fact").addEventListener("click", () => { S.cfg = E5.factory(); S.level = "op"; S.idx = 0; S.resetProcess(); hist = []; stopRec(); render(); });
+
+function stopRec() { recOn = false; $("rec").textContent = "Iniciar registo"; $("rec").classList.remove("on"); }
+$("rec").addEventListener("click", () => {
+  if (recOn) { stopRec(); return; }
+  recOn = true; recStart = S.t; nextRec = 0; recSw = S.switches; rows = [];
+  $("rec").textContent = "Parar registo"; $("rec").classList.add("on"); drawLog(); addRow();
+});
+function addRow() {
+  const d = S.dec(), ok = S.sensorOk();
+  rows.push([nextRec, ok ? S.fmt(S.pvDisp()).replace(".", ",") : "s.err", S.fmt(S.cfg.sp).replace(".", ","), S.out ? "ON" : "OFF", S.alm ? "ON" : "—"]);
+  nextRec += 15; drawLog();
+}
+function drawLog() {
+  const tb = $("tb");
+  tb.innerHTML = rows.map((r) => `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td class="${r[3] === "ON" ? "on" : ""}">${r[3]}</td><td>${r[4]}</td></tr>`).join("") || `<tr><td colspan="5" style="text-align:center;color:var(--mute)">À espera do primeiro registo…</td></tr>`;
+  const box = tb.closest(".log"); box.scrollTop = box.scrollHeight;
+}
+$("copy").addEventListener("click", async () => {
+  const txt = ["Tempo (s)\tPV\tSP\tOUT1\tAlarme", ...rows.map((r) => r.join("\t"))].join("\n");
+  try { await navigator.clipboard.writeText(txt); $("copyMsg").textContent = `Copiadas ${rows.length} linhas. Cola na folha de cálculo (Ctrl+V).`; }
+  catch (e) { $("copyMsg").textContent = "O navegador não deixou copiar: seleciona a tabela com o rato e copia com Ctrl+C."; }
+});
+
+// ---- gráfico
+const cv = $("cv"), ctx = cv.getContext("2d");
+function draw() {
+  const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+  const css = getComputedStyle(document.body), ink = css.color, grid = "rgba(128,138,150,.28)";
+  const WIN = 600, t1 = Math.max(WIN, S.t), t0 = t1 - WIN;
+  const L = 44, R = 10, T = 8, strip = 34, B = 26 + strip, ph = H - T - B, pw = W - L - R;
+  const pts = hist.filter((h) => h.t >= t0);
+  let lo = 15, hi = 50;
+  pts.forEach((h) => { if (h.pv != null) { lo = Math.min(lo, h.pv - 2); hi = Math.max(hi, h.pv + 2); } hi = Math.max(hi, h.sp + 3); });
+  if (S.cfg.alt1 === 8) hi = Math.max(hi, S.cfg.al1 + 3);
+  lo = Math.floor(lo / 5) * 5; hi = Math.ceil(hi / 5) * 5;
+  const X = (t) => L + ((t - t0) / WIN) * pw, Y = (v) => T + ph - ((v - lo) / (hi - lo)) * ph;
+  ctx.font = "12px IBM Plex Sans, sans-serif"; ctx.fillStyle = ink; ctx.strokeStyle = grid; ctx.lineWidth = 1;
+  const stepY = (hi - lo) > 60 ? 20 : (hi - lo) > 30 ? 10 : 5;
+  for (let v = lo; v <= hi; v += stepY) { ctx.beginPath(); ctx.moveTo(L, Y(v)); ctx.lineTo(W - R, Y(v)); ctx.stroke(); ctx.textAlign = "right"; ctx.fillText(v, L - 6, Y(v) + 4); }
+  const stepT = W < 520 ? 120 : 60;
+  for (let t = Math.ceil(t0 / stepT) * stepT; t <= t1; t += stepT) { ctx.beginPath(); ctx.moveTo(X(t), T); ctx.lineTo(X(t), T + ph); ctx.stroke(); ctx.textAlign = X(t) > W - 30 ? "right" : "center"; ctx.fillText(t + " s", Math.min(X(t), W - R), H - 6); }
+  if (!pts.length) return;
+  ctx.save(); ctx.beginPath(); ctx.rect(L, T, pw, ph); ctx.clip();
+  // banda de histerese (ON/OFF, aquecimento)
+  if (S.cfg.cntl === "onof" && S.cfg.orev === "or-r") { ctx.fillStyle = "rgba(123,135,148,.18)"; ctx.fillRect(L, Y(S.cfg.sp), pw, Y(S.cfg.sp - S.cfg.hys) - Y(S.cfg.sp)); }
+  // SP
+  ctx.setLineDash([6, 4]); ctx.strokeStyle = "#2f8f46"; ctx.lineWidth = 1.5; ctx.beginPath();
+  pts.forEach((h, k) => (k ? ctx.lineTo(X(h.t), Y(h.sp)) : ctx.moveTo(X(h.t), Y(h.sp)))); ctx.stroke(); ctx.setLineDash([]);
+  if (S.cfg.alt1 === 8) { ctx.strokeStyle = "#ffb020"; ctx.setLineDash([2, 4]); ctx.beginPath(); ctx.moveTo(L, Y(S.cfg.al1)); ctx.lineTo(W - R, Y(S.cfg.al1)); ctx.stroke(); ctx.setLineDash([]); }
+  // PV
+  ctx.strokeStyle = "#ff3b30"; ctx.lineWidth = 2; ctx.beginPath(); let st = false;
+  pts.forEach((h) => { if (h.pv == null) { st = false; return; } st ? ctx.lineTo(X(h.t), Y(h.pv)) : ctx.moveTo(X(h.t), Y(h.pv)); st = true; }); ctx.stroke();
+  ctx.restore();
+  // faixas OUT1 e alarme
+  const yo = T + ph + 8;
+  ctx.fillStyle = ink; ctx.textAlign = "right"; ctx.fillText("OUT1", L - 6, yo + 9); ctx.fillText("ALM", L - 6, yo + 23);
+  pts.forEach((h, k) => { const n = pts[k + 1]; if (!n) return; const x = X(h.t), w = Math.max(1, X(n.t) - x);
+    if (h.out) { ctx.fillStyle = "#e5533d"; ctx.fillRect(x, yo, w, 10); } if (h.alm) { ctx.fillStyle = "#ffb020"; ctx.fillRect(x, yo + 14, w, 10); } });
+}
+const ro = new ResizeObserver(draw); ro.observe(cv);
+
+// ---- ciclo
+let last = performance.now(), acc = 0, sample = 0;
+function loop(now) {
+  const dt = Math.min(0.25, (now - last) / 1000); last = now;
+  if (!paused) {
+    acc += dt * speed;
+    while (acc >= 0.1) {
+      acc -= 0.1; S.step(0.1); sample += 0.1;
+      if (sample >= 1) { sample = 0; hist.push({ t: S.t, pv: S.sensorOk() ? S.pv() : null, sp: S.cfg.sp, out: S.out, alm: S.alm }); if (hist.length > 4000) hist.splice(0, 1000); }
+      if (recOn && S.t - recStart >= nextRec - 1e-6) addRow();
+    }
+  }
+  render(); draw(); requestAnimationFrame(loop);
+}
+render(); requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
