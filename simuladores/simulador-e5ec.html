@@ -83,9 +83,9 @@ button.on{background:var(--acc);border-color:var(--acc);color:#fff}
       <h2 style="margin:0">Registador de tendência</h2>
       <span class="small" id="clock">t = 0 s</span>
     </div>
-    <div class="fig" style="position:relative;min-height:320px;flex:1"><canvas id="cv" style="position:absolute;inset:0;width:100%;height:100%"></canvas></div>
+    <div class="fig" style="position:relative;min-height:320px;flex:1"><canvas id="cv" style="position:absolute;inset:0;width:100%;height:100%"></canvas><span class="dtag" id="dtag">Porta aberta</span></div>
     <div class="small" style="display:flex;flex-wrap:wrap;gap:4px 16px">
-      <span><b style="color:var(--pv)">━</b> PV (temperatura lida)</span><span><b style="color:#2f8f46">┅</b> SP</span><span><b style="color:var(--acc)">▬</b> saída OUT1</span><span><b style="color:#ffb020">▬</b> alarme</span><span><b style="color:#7b8794">░</b> banda de histerese</span>
+      <span><b style="color:var(--pv)">━</b> PV (temperatura lida)</span><span><b style="color:#2f8f46">┅</b> SP</span><span><b style="color:var(--acc)">▬</b> saída OUT1</span><span><b style="color:#ffb020">▬</b> alarme</span><span><b style="color:#7b8794">░</b> banda de histerese</span><span><b style="color:#c62828">░</b> porta aberta</span>
     </div>
   </div>
 </section>
@@ -103,26 +103,32 @@ table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:ta
 th,td{padding:6px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
 th{position:sticky;top:0;background:var(--panel);text-align:right}
 td.on{color:var(--acc);font-weight:600}
+.door{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border-radius:999px;font-weight:700;font-size:15px;white-space:nowrap}
+.door::before{content:"";width:12px;height:12px;border-radius:50%;background:currentColor}
+.door.shut{color:#2f8f46;background:light-dark(#e6f4ea,#1d3325)}
+.door.open{color:#fff;background:#c62828;animation:pulse 1s ease-in-out infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 6px rgba(198,40,40,.25)}}
+.dtag{position:absolute;top:10px;right:12px;background:#c62828;color:#fff;font-weight:700;font-size:13px;padding:4px 10px;border-radius:999px;display:none}
 </style>
 <section class="ctl">
   <div class="card">
     <h2>Processo e simulação</h2>
     <div class="row"><b>Velocidade</b><span id="spd"></span></div>
-    <div class="row"><b>Perturbação</b><button id="door">Abrir a porta da estufa (30 s)</button></div>
+    <div class="row"><b>Perturbação</b><button id="door">Abrir a porta da estufa (30 s)</button><span id="doorSt" class="door shut" role="status" aria-live="polite">Porta fechada</span></div>
     <div class="row"><b>Repor</b><button id="cool">Arrefecer a estufa (20 °C)</button><button id="fact">Definições de fábrica</button></div>
     <div class="stat">
       <div><span class="small">Temperatura real</span><strong id="sT">20,0 °C</strong></div>
       <div><span class="small">Saída (MV)</span><strong id="sMv">0 %</strong></div>
       <div><span class="small">Comutações OUT1</span><strong id="sSw">0</strong></div>
     </div>
-    <p class="small" style="margin:10px 0 0">A temperatura real é a do ar da estufa; o controlador lê a sonda, que tem alguns segundos de atraso. A porta aberta triplica as perdas de calor.</p>
+    <p class="small" style="margin:10px 0 0">A temperatura real é a do ar da estufa; o controlador lê a sonda, que tem alguns segundos de atraso. A porta aberta triplica as perdas de calor; enquanto está aberta aparece o aviso vermelho e o período fica sombreado no gráfico.</p>
   </div>
   <div class="card">
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between">
       <h2 style="margin:0">Registo a cada 15 s</h2>
       <div style="display:flex;gap:8px;flex-wrap:wrap"><button id="rec">Iniciar registo</button><button id="copy">Copiar tabela</button></div>
     </div>
-    <div class="log"><table><thead><tr><th>Tempo (s)</th><th>PV</th><th>SP</th><th>OUT1</th><th>Alarme</th></tr></thead><tbody id="tb"><tr><td colspan="5" style="text-align:center;color:var(--mute)">Carrega em «Iniciar registo» quando começares o ensaio.</td></tr></tbody></table></div>
+    <div class="log"><table><thead><tr><th>Tempo (s)</th><th>PV</th><th>SP</th><th>OUT1</th><th>Alarme</th><th>Porta</th></tr></thead><tbody id="tb"><tr><td colspan="6" style="text-align:center;color:var(--mute)">Carrega em «Iniciar registo» quando começares o ensaio.</td></tr></tbody></table></div>
     <p class="small" id="copyMsg" style="margin:8px 0 0">«Copiar tabela» copia em colunas para colar na folha de cálculo e fazer o gráfico PV × tempo.</p>
   </div>
 </section>
@@ -428,6 +434,11 @@ function render() {
   let txt = DESC[p] ? DESC[p]() : p;
   if (ds.top === "s.err" && S.level === "op") txt = "s.err · Erro de entrada: o tipo de entrada configurado (in-t) não corresponde ao sensor ligado (Pt100).";
   $("desc").textContent = txt;
+  const op = S.door > 0;
+  $("door").textContent = op ? "Fechar a porta agora" : "Abrir a porta da estufa (30 s)";
+  $("doorSt").className = "door " + (op ? "open" : "shut");
+  $("doorSt").textContent = op ? `Porta ABERTA · fecha em ${Math.ceil(S.door)} s` : "Porta fechada";
+  $("dtag").style.display = op ? "block" : "none";
   $("sT").textContent = PT(S.T, 1) + " °C"; $("sMv").textContent = Math.round(S.mv) + " %";
   $("sSw").textContent = recOn ? S.switches - recSw : S.switches;
   $("clock").textContent = `t = ${Math.floor(S.t)} s` + (recOn ? ` · registo: ${Math.floor(S.t - recStart)} s` : "");
@@ -464,7 +475,7 @@ $("kMode").addEventListener("click", () => { S.key("mode"); render(); });
 // ---- comandos
 $("spd").innerHTML = [["⏸", 0], ["×1", 1], ["×5", 5], ["×10", 10], ["×30", 30]].map(([l, v]) => `<button data-v="${v}" class="${v === 1 ? "on" : ""}" style="margin:0 6px 6px 0">${l}</button>`).join("");
 $("spd").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; speed = +b.dataset.v; paused = speed === 0; $("spd").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); });
-$("door").addEventListener("click", () => { S.door = 30; });
+$("door").addEventListener("click", () => { S.door = S.door > 0 ? 0 : 30; render(); });
 $("cool").addEventListener("click", () => { S.resetProcess(); hist = []; stopRec(); render(); });
 $("fact").addEventListener("click", () => { S.cfg = E5.factory(); S.level = "op"; S.idx = 0; S.resetProcess(); hist = []; stopRec(); render(); });
 
@@ -476,16 +487,16 @@ $("rec").addEventListener("click", () => {
 });
 function addRow() {
   const d = S.dec(), ok = S.sensorOk();
-  rows.push([nextRec, ok ? S.fmt(S.pvDisp()).replace(".", ",") : "s.err", S.fmt(S.cfg.sp).replace(".", ","), S.out ? "ON" : "OFF", S.alm ? "ON" : "—"]);
+  rows.push([nextRec, ok ? S.fmt(S.pvDisp()).replace(".", ",") : "s.err", S.fmt(S.cfg.sp).replace(".", ","), S.out ? "ON" : "OFF", S.alm ? "ON" : "—", S.door > 0 ? "aberta" : "—"]);
   nextRec += 15; drawLog();
 }
 function drawLog() {
   const tb = $("tb");
-  tb.innerHTML = rows.map((r) => `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td class="${r[3] === "ON" ? "on" : ""}">${r[3]}</td><td>${r[4]}</td></tr>`).join("") || `<tr><td colspan="5" style="text-align:center;color:var(--mute)">À espera do primeiro registo…</td></tr>`;
+  tb.innerHTML = rows.map((r) => `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td class="${r[3] === "ON" ? "on" : ""}">${r[3]}</td><td>${r[4]}</td><td>${r[5]}</td></tr>`).join("") || `<tr><td colspan="6" style="text-align:center;color:var(--mute)">À espera do primeiro registo…</td></tr>`;
   const box = tb.closest(".log"); box.scrollTop = box.scrollHeight;
 }
 $("copy").addEventListener("click", async () => {
-  const txt = ["Tempo (s)\tPV\tSP\tOUT1\tAlarme", ...rows.map((r) => r.join("\t"))].join("\n");
+  const txt = ["Tempo (s)\tPV\tSP\tOUT1\tAlarme\tPorta", ...rows.map((r) => r.join("\t"))].join("\n");
   try { await navigator.clipboard.writeText(txt); $("copyMsg").textContent = `Copiadas ${rows.length} linhas. Cola na folha de cálculo (Ctrl+V).`; }
   catch (e) { $("copyMsg").textContent = "O navegador não deixou copiar: seleciona a tabela com o rato e copia com Ctrl+C."; }
 });
@@ -512,6 +523,9 @@ function draw() {
   for (let t = Math.ceil(t0 / stepT) * stepT; t <= t1; t += stepT) { ctx.beginPath(); ctx.moveTo(X(t), T); ctx.lineTo(X(t), T + ph); ctx.stroke(); ctx.textAlign = X(t) > W - 30 ? "right" : "center"; ctx.fillText(t + " s", Math.min(X(t), W - R), H - 6); }
   if (!pts.length) return;
   ctx.save(); ctx.beginPath(); ctx.rect(L, T, pw, ph); ctx.clip();
+  // períodos de porta aberta
+  ctx.fillStyle = "rgba(198,40,40,.14)";
+  pts.forEach((h, k) => { const n = pts[k + 1]; if (h.door && n) ctx.fillRect(X(h.t), T, Math.max(1, X(n.t) - X(h.t)), ph); });
   // banda de histerese (ON/OFF, aquecimento)
   if (S.cfg.cntl === "onof" && S.cfg.orev === "or-r") { ctx.fillStyle = "rgba(123,135,148,.18)"; ctx.fillRect(L, Y(S.cfg.sp), pw, Y(S.cfg.sp - S.cfg.hys) - Y(S.cfg.sp)); }
   // SP
@@ -538,7 +552,7 @@ function loop(now) {
     acc += dt * speed;
     while (acc >= 0.1) {
       acc -= 0.1; S.step(0.1); sample += 0.1;
-      if (sample >= 1) { sample = 0; hist.push({ t: S.t, pv: S.sensorOk() ? S.pv() : null, sp: S.cfg.sp, out: S.out, alm: S.alm }); if (hist.length > 4000) hist.splice(0, 1000); }
+      if (sample >= 1) { sample = 0; hist.push({ t: S.t, pv: S.sensorOk() ? S.pv() : null, sp: S.cfg.sp, out: S.out, alm: S.alm, door: S.door > 0 }); if (hist.length > 4000) hist.splice(0, 1000); }
       if (recOn && S.t - recStart >= nextRec - 1e-6) addRow();
     }
   }
